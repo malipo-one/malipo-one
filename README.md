@@ -24,6 +24,8 @@ $malipo = new Client(
 );
 ```
 
+The client connects to `https://malipo.one` by default.
+
 Tokens are fetched and cached automatically. You never call `/oauth/token` yourself.
 
 ---
@@ -218,18 +220,6 @@ All 422 codes raise `ValidationException`.
 
 Add your servers' public IP addresses in the merchant dashboard. The allowlist applies to
 the token request and every API call; in production an account with no allowed IP is refused.
-
----
-
-## Custom Base URL
-
-```php
-$malipo = new Client(
-    clientId:     'your-client-id',
-    clientSecret: 'your-client-secret',
-    baseUrl:      'https://localhost/one/public_html', // a sub-folder is kept
-);
-```
 
 ---
 

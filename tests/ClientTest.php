@@ -137,12 +137,12 @@ class ClientTest extends TestCase
         $stack   = HandlerStack::create(new MockHandler([$this->tokenResponse(), new Response(200, [], '{"data":[]}')]));
         $stack->push(\GuzzleHttp\Middleware::history($history));
 
-        $client = new Client('id', 'secret', 'https://localhost/one/public_html/');
+        $client = new Client('id', 'secret', 'https://example.com/sub/folder/');
         (new \ReflectionProperty(Client::class, 'http'))->setValue($client, new HttpClient(['handler' => $stack]));
         $client->payments()->list(['per_page' => 5]);
 
-        $this->assertSame('https://localhost/one/public_html/oauth/token', (string) $history[0]['request']->getUri());
-        $this->assertSame('https://localhost/one/public_html/api/v1/payments?per_page=5', (string) $history[1]['request']->getUri());
+        $this->assertSame('https://example.com/sub/folder/oauth/token', (string) $history[0]['request']->getUri());
+        $this->assertSame('https://example.com/sub/folder/api/v1/payments?per_page=5', (string) $history[1]['request']->getUri());
     }
 
     public function test_verifies_webhook_signatures(): void
