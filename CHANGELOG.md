@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 - 2026-12-26
+
+### Documentation
+- The README shows `https://malipo.one` as the base URL; the localhost example is removed.
+
 ## 1.1.0 - 2026-12-26
 
 ### Added

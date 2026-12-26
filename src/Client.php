@@ -15,7 +15,7 @@ use MalipoOne\Resources\Refund;
 
 class Client
 {
-    public const VERSION = '1.1.0';
+    public const VERSION = '1.1.1';
 
     private const DEFAULT_BASE_URL = 'https://malipo.one';
     private const TOKEN_PATH       = '/oauth/token';
