@@ -69,42 +69,18 @@ sets `status` to `cancelled`, and closes the link.
 
 ---
 
-## Payments (USSD Push)
-
-Send a payment prompt directly to a customer's phone.
-
-> Direct collection is being rolled out. Until it is enabled, `initiate()` fails with
-> HTTP 503 and the error code `not_available`; use payment links meanwhile.
-
-**CRDB has no
-USSD-push rail** — `operator: 'CRDB'` here will queue but never actually
-complete, because there's no PIN prompt for the customer to approve. For
-CRDB, use [Payment Links](#payment-links) instead: it gives the customer a
-hosted page with a reference to pay against on any CRDB channel (SimBanking,
-internet banking, agent, branch), and settles automatically once CRDB
-confirms it.
+## Payments
 
 ```php
-use Ramsey\Uuid\Uuid;
-
-$payment = $malipo->payments()->initiate(
-    params: [
-        'amount'    => 50000,
-        'currency'  => 'TZS',
-        'phone'     => '+255700000001',
-        'reference' => 'INV-2025-001',
-        'operator'  => 'MPESA',         // MPESA | TIGOPESA | HALOPESA | AIRTEL | CRDB
-    ],
-    idempotencyKey: Uuid::uuid4()->toString()
-);
-
-// Poll until status changes from pending (or use webhooks)
-$payment = $malipo->payments()->get($payment['data']['id']);
-echo $payment['data']['status']; // pending | success | failed
-
 // List payments
 $payments = $malipo->payments()->list(['status' => 'SUCCESS', 'per_page' => 10]);
+
+// Retrieve one by its ID
+$payment = $malipo->payments()->get($payments['data'][0]['id']);
+echo $payment['data']['status']; // pending | success | failed
 ```
+
+To collect money, use [Payment Links](#payment-links).
 
 ---
 
@@ -157,8 +133,7 @@ $data  = json_decode($payload, true);
 
 | Event | Sent when | Body fields |
 |---|---|---|
-| `payment.success` | A payment link is paid, or an API payment succeeds | `id`, `reference`, `amount`, `currency`, `status`, `phone`, `operator`, `transid` |
-| `payment.failed` | An API payment fails | same as above |
+| `payment.success` | A payment link is paid | `id`, `reference`, `amount`, `currency`, `status`, `phone`, `operator`, `transid` |
 | `refund.processed` | A refund finishes (`status`: `processed` or `failed`) | `id`, `payment_id`, `amount`, `currency`, `status`, `reason` |
 
 For a payment link, `id` and `reference` are those of the **link**. A reusable link sends
@@ -203,7 +178,6 @@ seconds to wait when the API sends `Retry-After`.
 | 403 | `ip_allowlist_required` | No allowed IP address is configured |
 | 403 | `ip_not_allowed` | Request came from an IP that is not on your allowlist |
 | 404 | `not_found` | Resource does not exist |
-| 409 | `duplicate_reference` | Payment reference already used |
 | 409 | `request_in_progress` | First request with this idempotency key is still running |
 | 422 | `validation_error` | Field validation failed |
 | 422 | `missing_idempotency_key` | Key missing or longer than 255 characters |
@@ -212,7 +186,7 @@ seconds to wait when the API sends `Retry-After`.
 | 422 | `invalid_amount` | Refund exceeds the refundable balance |
 | 429 | `too_many_requests` | Over 60 requests (or 30 token requests) per minute |
 | 500 | `server_error` | Internal error |
-| 503 | `not_available` | Direct collection or refunds are not enabled yet |
+| 503 | `not_available` | Refunds are not enabled yet |
 
 All 422 codes raise `ValidationException`.
 
