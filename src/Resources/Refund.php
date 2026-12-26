@@ -10,6 +10,11 @@ class Refund
 
     /**
      * Issue a full or partial refund on a successful payment.
+     * Omit `amount` to refund whatever has not been refunded yet.
+     *
+     * Until refunds are enabled the API answers 503 with the error code
+     * `not_available`. Processing is asynchronous: listen for the
+     * `refund.processed` webhook and check its `status`.
      *
      * Requires a unique Idempotency-Key header per attempt.
      *

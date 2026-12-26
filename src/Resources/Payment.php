@@ -9,9 +9,11 @@ class Payment
     public function __construct(private readonly Client $client) {}
 
     /**
-     * List payments, newest first.
+     * List payments, newest first. Returns `data` and `meta`. Each item has
+     * `id`, `status` and `phone`; the `uuid`, `result` and `msisdn` fields are
+     * deprecated.
      *
-     * @param  array{status?: 'PENDING'|'SUCCESS'|'FAILED', per_page?: int} $filters
+     * @param  array{status?: 'PENDING'|'SUCCESS'|'FAILED', per_page?: int, page?: int} $filters
      */
     public function list(array $filters = []): array
     {
@@ -27,7 +29,11 @@ class Payment
     }
 
     /**
-     * Initiate a mobile-money USSD push to a customer's phone.
+     * Initiate a mobile-money USSD push to a customer's phone. The payment is
+     * queued and returned with `status: pending`.
+     *
+     * Direct collection is being rolled out: until it is enabled the API answers
+     * 503 with the error code `not_available`. Use payment links meanwhile.
      *
      * Requires a unique Idempotency-Key header per attempt.
      *

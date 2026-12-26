@@ -3,8 +3,8 @@
 namespace MalipoOne;
 
 use GuzzleHttp\Client as HttpClient;
-use GuzzleHttp\Exception\ClientException;
-use GuzzleHttp\Exception\ServerException;
+use GuzzleHttp\Exception\BadResponseException;
+use GuzzleHttp\Exception\GuzzleException;
 use MalipoOne\Exceptions\AuthenticationException;
 use MalipoOne\Exceptions\MalipoOneException;
 use MalipoOne\Exceptions\ValidationException;
@@ -15,6 +15,8 @@ use MalipoOne\Resources\Refund;
 
 class Client
 {
+    public const VERSION = '1.1.0';
+
     private const DEFAULT_BASE_URL = 'https://malipo.one';
     private const TOKEN_PATH       = '/oauth/token';
     private const API_PREFIX       = '/api/v1';
@@ -29,12 +31,11 @@ class Client
         private readonly string $baseUrl = self::DEFAULT_BASE_URL
     ) {
         $this->http = new HttpClient([
-            'base_uri' => rtrim($this->baseUrl, '/'),
             'timeout'  => 30,
             'headers'  => [
                 'Accept'       => 'application/json',
                 'Content-Type' => 'application/json',
-                'User-Agent'   => 'MalipoOne-PHP-SDK/1.0',
+                'User-Agent'   => 'MalipoOne-PHP-SDK/' . self::VERSION,
             ],
         ]);
     }
@@ -88,7 +89,7 @@ class Client
         }
 
         try {
-            $response = $this->http->post(self::TOKEN_PATH, [
+            $response = $this->http->post($this->url(self::TOKEN_PATH), [
                 'json' => [
                     'grant_type'    => 'client_credentials',
                     'client_id'     => $this->clientId,
@@ -96,21 +97,16 @@ class Client
                     'scope'         => '',
                 ],
             ]);
-
-            $data = json_decode((string) $response->getBody(), true);
-
-            $this->accessToken  = $data['access_token'];
-            $this->tokenExpiresAt = time() + ($data['expires_in'] ?? 86400);
-
-            return $this->accessToken;
-        } catch (ClientException $e) {
-            throw new AuthenticationException(
-                'Invalid client credentials.',
-                $e->getResponse()->getStatusCode(),
-                [],
-                $e
-            );
+        } catch (GuzzleException $e) {
+            throw $this->exceptionFor($e, tokenRequest: true);
         }
+
+        $data = json_decode((string) $response->getBody(), true);
+
+        $this->accessToken    = $data['access_token'];
+        $this->tokenExpiresAt = time() + ($data['expires_in'] ?? 86400);
+
+        return $this->accessToken;
     }
 
     private function request(string $method, string $path, array $options = []): array
@@ -121,24 +117,48 @@ class Client
         );
 
         try {
-            $response = $this->http->request($method, self::API_PREFIX . $path, $options);
-            return json_decode((string) $response->getBody(), true);
-        } catch (ClientException $e) {
-            $status = $e->getResponse()->getStatusCode();
-            $body   = json_decode((string) $e->getResponse()->getBody(), true) ?? [];
-
-            if ($status === 422) {
-                throw new ValidationException($body['message'] ?? 'Validation failed.', $status, $body, $e);
-            }
-
-            if ($status === 401) {
-                $this->accessToken = null;
-                throw new AuthenticationException($body['message'] ?? 'Unauthenticated.', $status, $body, $e);
-            }
-
-            throw new MalipoOneException($body['message'] ?? 'API error.', $status, $body, $e);
-        } catch (ServerException $e) {
-            throw new MalipoOneException('Malipo One server error. Try again later.', 500, [], $e);
+            $response = $this->http->request($method, $this->url(self::API_PREFIX . $path), $options);
+        } catch (GuzzleException $e) {
+            throw $this->exceptionFor($e);
         }
+
+        return json_decode((string) $response->getBody(), true);
+    }
+
+    /** Appends the path to the base URL, keeping any sub-folder the base URL has. */
+    private function url(string $path): string
+    {
+        return rtrim($this->baseUrl, '/') . $path;
+    }
+
+    private function exceptionFor(GuzzleException $e, bool $tokenRequest = false): MalipoOneException
+    {
+        if (! $e instanceof BadResponseException) {
+            return new MalipoOneException('Could not complete the request to Malipo One.', 0, [], $e);
+        }
+
+        $response   = $e->getResponse();
+        $status     = $response->getStatusCode();
+        $body       = json_decode((string) $response->getBody(), true);
+        $body       = is_array($body) ? $body : [];
+        $message    = $body['message'] ?? null;
+        $retryAfter = $response->hasHeader('Retry-After') ? (int) $response->getHeaderLine('Retry-After') : null;
+
+        // The token endpoint answers 400/401 in OAuth 2.0 format when the credentials are wrong.
+        // Anything else there (IP allowlist, rate limit, outage) is reported as what it is.
+        if ($status === 401 || ($tokenRequest && $status === 400)) {
+            $this->accessToken = null;
+            $message = $tokenRequest ? 'Invalid client credentials.' : ($message ?? 'Unauthenticated.');
+
+            return new AuthenticationException($message, $status, $body, $e, $retryAfter);
+        }
+
+        if ($status === 422) {
+            return new ValidationException($message ?? 'Validation failed.', $status, $body, $e, $retryAfter);
+        }
+
+        $message ??= $status >= 500 ? 'Malipo One server error. Try again later.' : 'API error.';
+
+        return new MalipoOneException($message, $status, $body, $e, $retryAfter);
     }
 }

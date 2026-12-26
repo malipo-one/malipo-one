@@ -4,6 +4,10 @@
     "type": "library",
     "keywords": ["malipo", "payments", "mpesa", "tigopesa", "airtel", "tanzania", "mobile-money", "sdk"],
     "homepage": "https://malipo.one",
+    "support": {
+        "issues": "https://github.com/malipo-one/malipo-one/issues",
+        "source": "https://github.com/malipo-one/malipo-one"
+    },
     "license": "MIT",
     "authors": [
         {

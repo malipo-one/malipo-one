@@ -8,7 +8,9 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use MalipoOne\Client;
 use MalipoOne\Exceptions\AuthenticationException;
+use MalipoOne\Exceptions\MalipoOneException;
 use MalipoOne\Exceptions\ValidationException;
+use MalipoOne\Webhook;
 use PHPUnit\Framework\TestCase;
 
 class ClientTest extends TestCase
@@ -85,5 +87,74 @@ class ClientTest extends TestCase
         ]);
 
         $client->paymentLinks()->create([]);
+    }
+
+    private function tokenResponse(): Response
+    {
+        return new Response(200, [], json_encode(['access_token' => 'tok', 'expires_in' => 86400]));
+    }
+
+    private function failureFrom(Response ...$responses): MalipoOneException
+    {
+        try {
+            $this->mockClient($responses)->balance()->get();
+        } catch (MalipoOneException $e) {
+            return $e;
+        }
+
+        $this->fail('Expected an exception.');
+    }
+
+    public function test_server_errors_keep_status_and_code(): void
+    {
+        $e = $this->failureFrom($this->tokenResponse(), new Response(503, [], json_encode([
+            'error' => 'not_available', 'message' => 'Not available yet.',
+        ])));
+
+        $this->assertSame(503, $e->getStatusCode());
+        $this->assertSame('not_available', $e->getErrorCode());
+        $this->assertSame('Not available yet.', $e->getMessage());
+    }
+
+    public function test_blocked_ip_at_token_request_is_not_a_credentials_error(): void
+    {
+        $e = $this->failureFrom(new Response(403, [], json_encode(['error' => 'ip_not_allowed', 'message' => 'IP not allowed.'])));
+
+        $this->assertNotInstanceOf(AuthenticationException::class, $e);
+        $this->assertSame('ip_not_allowed', $e->getErrorCode());
+    }
+
+    public function test_rate_limit_exposes_retry_after(): void
+    {
+        $e = $this->failureFrom($this->tokenResponse(), new Response(429, ['Retry-After' => '12'], json_encode(['error' => 'too_many_requests'])));
+
+        $this->assertSame(12, $e->getRetryAfter());
+    }
+
+    public function test_base_url_sub_folder_is_kept(): void
+    {
+        $history = [];
+        $stack   = HandlerStack::create(new MockHandler([$this->tokenResponse(), new Response(200, [], '{"data":[]}')]));
+        $stack->push(\GuzzleHttp\Middleware::history($history));
+
+        $client = new Client('id', 'secret', 'https://localhost/one/public_html/');
+        (new \ReflectionProperty(Client::class, 'http'))->setValue($client, new HttpClient(['handler' => $stack]));
+        $client->payments()->list(['per_page' => 5]);
+
+        $this->assertSame('https://localhost/one/public_html/oauth/token', (string) $history[0]['request']->getUri());
+        $this->assertSame('https://localhost/one/public_html/api/v1/payments?per_page=5', (string) $history[1]['request']->getUri());
+    }
+
+    public function test_verifies_webhook_signatures(): void
+    {
+        $body = '{"id":"abc"}';
+        $sign = fn (int $t) => "t={$t},v1=" . hash_hmac('sha256', "{$t}.{$body}", 'whsec_test');
+
+        $this->assertTrue(Webhook::verify($body, $sign(time()), 'whsec_test'));
+        $this->assertFalse(Webhook::verify($body . ' ', $sign(time()), 'whsec_test'));
+        $this->assertFalse(Webhook::verify($body, $sign(time()), 'whsec_other'));
+        $this->assertFalse(Webhook::verify($body, 'garbage', 'whsec_test'));
+        $this->assertFalse(Webhook::verify($body, $sign(time() - 3600), 'whsec_test'));
+        $this->assertTrue(Webhook::verify($body, $sign(time() - 3600), 'whsec_test', 0));
     }
 }

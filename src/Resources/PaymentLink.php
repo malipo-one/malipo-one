@@ -9,7 +9,12 @@ class PaymentLink
     public function __construct(private readonly Client $client) {}
 
     /**
-     * Create a hosted payment page. This is the only working integration
+     * Create a hosted payment page. A link with no `amount` and `payment_mode`
+     * of `multiple` is reusable: it takes any number of payments, stays
+     * `pending`, and sends a `payment.success` webhook for each one. Every
+     * other link is single-use, and a fixed amount must be paid exactly.
+     *
+     * This is the only working integration
      * path for CRDB — see the note on Payment::initiate().
      *
      * The payer can cancel from the hosted page itself; there is no
